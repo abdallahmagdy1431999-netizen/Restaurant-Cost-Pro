@@ -1,5 +1,5 @@
 
-name: Build Restaurant Cost Pro APK
+name: Build Restaurant Cost Pro v1.1
 
 on:
   workflow_dispatch:
@@ -7,17 +7,20 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل ملفات المستودع
+      # 1. تحميل المستودع
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. إعداد Java 17
+      # 2. إعداد Java
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -29,6 +32,7 @@ jobs:
         shell: bash
         run: |
           echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
           echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
 
           SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools \
@@ -42,7 +46,7 @@ jobs:
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-          echo "Using SDK Manager: $SDKMANAGER"
+          echo "SDK Manager: $SDKMANAGER"
 
       # 4. قبول التراخيص
       - name: Accept Android SDK Licenses
@@ -51,7 +55,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses
 
-      # 5. تثبيت حزم Android
+      # 5. تثبيت Android SDK
       - name: Install Android SDK Packages
         shell: bash
         run: |
@@ -60,67 +64,84 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. تشخيص ملفات المشروع والبحث عنه
+      # 6. التأكد من وجود ملف المصدر
+      - name: Check Source ZIP
+        shell: bash
+        run: |
+          ZIP_FILE="RestaurantCostPro_v1.1_Source.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: $ZIP_FILE not found in repository root"
+            echo "Repository files:"
+            ls -la
+            exit 1
+          fi
+
+          echo "Source ZIP found:"
+          ls -lh "$ZIP_FILE"
+
+      # 7. فك ضغط المشروع
+      - name: Extract Android Source
+        shell: bash
+        run: |
+          mkdir -p extracted_source
+          unzip -o RestaurantCostPro_v1.1_Source.zip \
+            -d extracted_source
+
+          echo "===== Extracted Files ====="
+          find extracted_source -maxdepth 4 -type f | sort | head -n 100
+
+      # 8. تحديد مجلد المشروع
       - name: Locate Android Project
         shell: bash
         run: |
-          echo "===== Repository Root ====="
-          pwd
-          ls -la
-
-          echo "===== Gradle Files ====="
-          find . -type f \( \
-            -name "settings.gradle" -o \
-            -name "settings.gradle.kts" -o \
-            -name "build.gradle" -o \
-            -name "build.gradle.kts" -o \
-            -name "gradlew" \
-          \) -not -path "*/.gradle/*" -print
-
-          echo "===== Searching Project ====="
-
-          PROJECT_FILE=$(find . -type f \( \
+          PROJECT_FILE=$(find extracted_source -type f \( \
             -name "settings.gradle.kts" -o \
             -name "settings.gradle" \
           \) -not -path "*/.gradle/*" | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Android Gradle project not found"
-            echo "Check the repository files listed above."
+            echo "ERROR: settings.gradle file not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
 
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: app/build.gradle.kts not found"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project found: $PROJECT_DIR"
+          echo "===== Android Project ====="
+          echo "$PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
 
-      # 7. إعداد Gradle
-      - name: Set up Gradle
+      # 9. توفير Gradle 8.9
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      # 8. بناء APK
+      # 10. بناء APK
       - name: Build Debug APK
         shell: bash
         run: |
           cd "$PROJECT_DIR"
 
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
-          fi
+          echo "===== Gradle Version ====="
+          gradle --version
 
-      # 9. التأكد من إنشاء APK
+          echo "===== Building APK ====="
+          gradle assembleDebug --no-daemon --stacktrace
+
+      # 11. التحقق من APK
       - name: Verify APK
         shell: bash
         run: |
-          APK_PATH=$(find "$PROJECT_DIR" \
-            -type f \
-            -path "*/build/outputs/apk/debug/*.apk" \
-            | head -n 1)
+          APK_PATH=$(find "$PROJECT_DIR/app/build/outputs/apk/debug" \
+            -maxdepth 1 -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK_PATH" ]; then
             echo "ERROR: APK was not generated"
@@ -129,14 +150,14 @@ jobs:
 
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 
-          echo "APK generated successfully:"
+          echo "===== BUILD SUCCESS ====="
           ls -lh "$APK_PATH"
 
-      # 10. رفع APK
+      # 12. رفع APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Restaurant-Cost-Pro-APK
+          name: Restaurant-Cost-Pro-v1.1
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
