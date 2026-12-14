@@ -48,6 +48,34 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: Fix Java and Kotlin JVM targets
+        run: |
+          python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          s = p.read_text()
+
+          block = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+
+          if "sourceCompatibility = JavaVersion.VERSION_17" not in s:
+              if "    buildFeatures" not in s:
+                  raise SystemExit("Could not find buildFeatures in app/build.gradle.kts")
+              s = s.replace("    buildFeatures", block + "\n    buildFeatures", 1)
+
+          p.write_text(s)
+          print("Java and Kotlin targets configured for JVM 17")
+          PY
+
       - name: Build APK
         run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
