@@ -1,5 +1,5 @@
 
-name: Build Restaurant Cost Pro v1.1
+name: Build Restaurant Cost Pro v1.2
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل المستودع
+      # 1. تحميل ملفات المشروع
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -64,11 +64,11 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. التأكد من وجود ملف المصدر
+      # 6. التحقق من ملف المصدر
       - name: Check Source ZIP
         shell: bash
         run: |
-          if [ ! -f "RestaurantCostPro_v1.1_Source.zip" ]; then
+          if [ ! -f "RestaurantCostPro_v1.2_Source.zip" ]; then
             echo "ERROR: Source ZIP not found"
             ls -la
             exit 1
@@ -82,11 +82,11 @@ jobs:
         run: |
           mkdir -p extracted_source
 
-          unzip -o RestaurantCostPro_v1.1_Source.zip \
+          unzip -o RestaurantCostPro_v1.2_Source.zip \
             -d extracted_source
 
           echo "===== Extracted Project Files ====="
-          find extracted_source -maxdepth 4 -type f | sort
+          find extracted_source -maxdepth 5 -type f | sort
 
       # 8. تحديد مجلد المشروع
       - name: Locate Android Project
@@ -98,14 +98,14 @@ jobs:
           \) -not -path "*/.gradle/*" | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Gradle project not found after extraction"
+            echo "ERROR: Gradle project not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
 
           if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: App Gradle file not found"
+            echo "ERROR: app/build.gradle.kts not found"
             exit 1
           fi
 
@@ -120,19 +120,35 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # 10. بناء التطبيق
+      # 10. التحقق من توافق Java و Kotlin
+      - name: Verify JVM Configuration
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+
+          echo "===== Java Version ====="
+          java -version
+
+          echo "===== Gradle Version ====="
+          gradle --version
+
+          echo "===== JVM Targets ====="
+          grep -n -A 5 -B 2 \
+            -E "compileOptions|kotlinOptions|jvmTarget" \
+            app/build.gradle.kts || true
+
+      # 11. بناء APK
       - name: Build Debug APK
         shell: bash
         run: |
           cd "$PROJECT_DIR"
 
-          echo "===== Gradle Version ====="
-          gradle --version
+          gradle assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --warning-mode all
 
-          echo "===== Building Restaurant Cost Pro ====="
-          gradle assembleDebug --no-daemon --stacktrace
-
-      # 11. التحقق من APK
+      # 12. التحقق من APK
       - name: Verify APK
         shell: bash
         run: |
@@ -140,8 +156,10 @@ jobs:
 
           if [ ! -s "$APK_PATH" ]; then
             echo "ERROR: APK was not generated"
+
             find "$PROJECT_DIR/app/build/outputs" \
               -type f -name "*.apk" 2>/dev/null || true
+
             exit 1
           fi
 
@@ -150,11 +168,11 @@ jobs:
           echo "===== APK BUILD SUCCESS ====="
           ls -lh "$APK_PATH"
 
-      # 12. رفع APK
+      # 13. رفع APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Restaurant-Cost-Pro-v1.1
+          name: Restaurant-Cost-Pro-v1.2
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
