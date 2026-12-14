@@ -20,58 +20,63 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools \
+            -type f -name sdkmanager | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+          echo "Using SDK Manager: $SDKMANAGER"
 
       - name: Accept Android SDK Licenses
         shell: bash
         run: |
-          set -o pipefail
-          yes | sdkmanager --licenses
-
+          yes | "$SDKMANAGER" --licenses
+          
       - name: Install Android SDK Packages
         shell: bash
         run: |
-          sdkmanager --install \
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Locate Android Project
         shell: bash
         run: |
-          PROJECT_DIR=$(find . -name "settings.gradle.kts" \
-            -o -name "settings.gradle" \
-            | head -n 1 \
-            | xargs dirname)
+          PROJECT_FILE=$(find . \
+            \( -name "settings.gradle.kts" -o -name "settings.gradle" \) \
+            -not -path "*/.gradle/*" \
+            | head -n 1)
 
-          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+          if [ -z "$PROJECT_FILE" ]; then
             echo "ERROR: Android Gradle project not found"
             exit 1
           fi
 
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project found at: $PROJECT_DIR"
 
-      - name: Configure Java and Kotlin 17
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR"
-
-          if [ -f app/build.gradle.kts ]; then
-            sed -i '/compileOptions {/,/}/ {
-              s/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g
-              s/JavaVersion.VERSION_11/JavaVersion.VERSION_17/g
-            }' app/build.gradle.kts
-
-            sed -i 's/jvmTarget = "1.8"/jvmTarget = "17"/g' app/build.gradle.kts
-            sed -i 's/jvmTarget = "11"/jvmTarget = "17"/g' app/build.gradle.kts
-          fi
+          echo "Project found: $PROJECT_DIR"
 
       - name: Build Debug APK
         shell: bash
@@ -89,22 +94,24 @@ jobs:
         shell: bash
         run: |
           APK_PATH=$(find "$PROJECT_DIR" \
-            -path "*/build/outputs/apk/debug/*.apk" \
             -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
             | head -n 1)
 
           if [ -z "$APK_PATH" ]; then
-            echo "ERROR: APK file was not generated"
+            echo "ERROR: APK was not generated"
             exit 1
           fi
 
-          echo "APK successfully generated:"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+
+          echo "APK generated successfully:"
           ls -lh "$APK_PATH"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Restaurant-Cost-Pro-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
